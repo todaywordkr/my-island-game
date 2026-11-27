@@ -41,12 +41,13 @@ html[data-theme=dark]{color-scheme:dark}html[data-theme=dark] body{background:ra
 <section class="result" id="result" hidden><div style="font-size:44px" aria-hidden="true">🎉</div><h2>나만의 섬 완성!</h2><p>이번 게임의 최종 점수는</p><div class="final-score" id="finalScore"></div><p id="record" hidden>🏆 새로운 최고 기록을 달성했어요!</p><button class="restart primary" id="resultRestart" type="button">🌱 새로운 섬 만들기</button><p id="rankResult" class="hint" role="status"></p><button class="restart" id="resultRanking" type="button">🏆 랭킹 보기</button></section>
 <button class="restart" id="restart" type="button">↻ 다시 시작</button><p class="hint keyboard" id="keyboard">키보드: 방향키로 이동 · Enter 또는 Space로 배치</p>
 </section>
-<section id="ranking" class="rank-page" hidden aria-labelledby="rankTitle"><h2 id="rankTitle" tabindex="-1">🏆 섬 만들기 랭킹</h2><p class="rank-note">같은 브라우저의 닉네임별 기록입니다. 하루 최고 점수만 기간별로 합산하며, 다른 기기와 공유되지 않아요. 주간은 월요일부터 일요일, 월간은 매월 1일부터 말일까지입니다.</p><p id="rankStorage" class="rank-note" hidden>저장소를 사용할 수 없어 이번 접속 중에만 기록이 유지돼요.</p><div class="periods" id="periods" role="group" aria-label="랭킹 기간"><button class="small-button" data-period="day">일간</button><button class="small-button" data-period="week">주간</button><button class="small-button" data-period="month">월간</button><button class="small-button" data-period="all">전체</button></div><p id="periodLabel" class="hint"></p><table class="rank-table"><thead><tr><th scope="col">순위</th><th scope="col">닉네임</th><th scope="col">합산 점수</th></tr></thead><tbody id="rankRows"></tbody></table><p id="rankEmpty" class="rank-empty" hidden>아직 기록이 없어요. 첫 섬을 완성해 보세요!</p><div class="rank-nav"><button id="backGame" type="button" class="restart primary">← 게임으로 돌아가기</button></div></section></main><script>
+<section id="ranking" class="rank-page" hidden aria-labelledby="rankTitle"><h2 id="rankTitle" tabindex="-1">🏆 섬 만들기 랭킹</h2><p class="rank-note">모든 참가자의 온라인 기록입니다. 하루 최고 점수만 기간별로 합산합니다. 주간은 월요일부터 일요일, 월간은 매월 1일부터 말일까지입니다.</p><p id="rankStorage" class="rank-note" hidden>저장소를 사용할 수 없어 이번 접속 중에만 기록이 유지돼요.</p><div class="periods" id="periods" role="group" aria-label="랭킹 기간"><button class="small-button" data-period="day">일간</button><button class="small-button" data-period="week">주간</button><button class="small-button" data-period="month">월간</button><button class="small-button" data-period="all">전체</button></div><p id="periodLabel" class="hint"></p><table class="rank-table"><thead><tr><th scope="col">순위</th><th scope="col">닉네임</th><th scope="col">합산 점수</th></tr></thead><tbody id="rankRows"></tbody></table><p id="rankEmpty" class="rank-empty" hidden>아직 기록이 없어요. 첫 섬을 완성해 보세요!</p><div class="rank-nav"><button id="backGame" type="button" class="restart primary">← 게임으로 돌아가기</button></div></section></main><script>
 'use strict';
 const SIZE=5,TOTAL=25;
 const TERRAINS=[{id:'forest',name:'숲',icon:'🌲'},{id:'sea',name:'바다',icon:'🌊'},{id:'mountain',name:'산',icon:'⛰️'}];
 const $=id=>document.getElementById(id);
 let board,score,placedCount,currentTile,gameOver,startingBest;
+let moves=[];
 let bestScore=0, challengeDay='', sequence=[];
 // 한국시간 날짜를 기기 시간대와 무관하게 계산합니다.
 function today(){return new Date(Date.now()+9*3600000).toISOString().slice(0,10)}
@@ -72,14 +73,14 @@ function handleKeyboard(e,i){if(gameOver)return;let n=i;switch(e.key){case 'Arro
 function updateScreen(){for(let i=0;i<TOTAL;i++){const b=$('board').children[i],t=board[i],ok=canPlaceTile(i);b.className='cell '+(t?'filled '+t.id:'empty'+(ok?' available':''));b.innerHTML='';b.disabled=gameOver;b.setAttribute('aria-disabled',String(!ok));b.setAttribute('aria-label',`${Math.floor(i/SIZE)+1}행 ${i%SIZE+1}열, ${t?t.name+' 배치된 칸':ok?'빈 칸, 배치 가능':'빈 칸, 배치 불가'}`);if(t)renderTile(b,t);else if(ok)b.innerHTML='<span aria-hidden="true">+</span>'}$('score').textContent=score;$('best').textContent=bestScore;$('remaining').textContent=TOTAL-placedCount;$('bar').style.width=placedCount/TOTAL*100+'%';$('track').setAttribute('aria-valuenow',placedCount);$('next').hidden=gameOver;if(currentTile){$('preview').className='preview '+currentTile.id;$('preview').setAttribute('aria-label','현재 놓을 타일: '+currentTile.name);renderTile($('preview'),currentTile)}}
 function animatePlacement(i,points){const b=$('board').children[i];b.classList.add('placed');if(points>0){const p=document.createElement('span');p.className='point';p.textContent='+'+points;p.setAttribute('aria-hidden','true');b.appendChild(p);setTimeout(()=>p.remove(),900)}}
 // 유효한 배치에만 게임 상태를 변경합니다.
-function placeTile(i){if(refreshDay())return;if(gameOver)return;if(!canPlaceTile(i)){showMessage(board[i]?'이미 지형이 놓인 칸이에요.':'기존 타일과 상하좌우로 맞닿은 빈 칸을 선택해 주세요.');return}const t=currentTile,points=calculateScore(i,t);board[i]=t;placedCount++;score+=points;if(placedCount===TOTAL){finishGame();animatePlacement(i,points);return}currentTile=generateTile();updateScreen();animatePlacement(i,points);showMessage(`${t.icon} ${t.name} 배치! ${points?'+'+points+'점! ':''}다음 타일은 ${currentTile.name}이에요.`)}
+function placeTile(i){if(refreshDay())return;if(gameOver)return;if(!canPlaceTile(i)){showMessage(board[i]?'이미 지형이 놓인 칸이에요.':'기존 타일과 상하좌우로 맞닿은 빈 칸을 선택해 주세요.');return}const t=currentTile,points=calculateScore(i,t);board[i]=t;moves.push(i);placedCount++;score+=points;if(placedCount===TOTAL){finishGame();animatePlacement(i,points);return}currentTile=generateTile();updateScreen();animatePlacement(i,points);showMessage(`${t.icon} ${t.name} 배치! ${points?'+'+points+'점! ':''}다음 타일은 ${currentTile.name}이에요.`)}
 function finishGame(){gameOver=true;recordRanking();currentTile=null;updateScreen();$('finalScore').textContent=score+'점';$('record').hidden=score<=startingBest;$('result').hidden=false;$('restart').hidden=true;$('legend').hidden=true;$('keyboard').hidden=true;showMessage('25칸을 모두 채웠어요. 섬 만들기 완료!');$('resultRestart').focus()}
-function startGame(){challengeDay=today();sequence=makeSequence(challengeDay);bestScore=dailyBest();$('dayLabel').textContent=challengeDay+' (한국시간)';board=Array(TOTAL).fill(null);score=0;placedCount=0;gameOver=false;startingBest=bestScore;currentTile=generateTile();$('result').hidden=true;$('restart').hidden=false;$('legend').hidden=false;$('keyboard').hidden=false;updateScreen();showMessage('첫 번째 타일은 원하는 빈 칸 어디에나 놓을 수 있어요!')}
+function startGame(){moves=[];challengeDay=today();sequence=makeSequence(challengeDay);bestScore=dailyBest();$('dayLabel').textContent=challengeDay+' (한국시간)';board=Array(TOTAL).fill(null);score=0;placedCount=0;gameOver=false;startingBest=bestScore;currentTile=generateTile();$('result').hidden=true;$('restart').hidden=false;$('legend').hidden=false;$('keyboard').hidden=false;updateScreen();showMessage('첫 번째 타일은 원하는 빈 칸 어디에나 놓을 수 있어요!')}
 function restartGame(){if(!gameOver&&placedCount>0&&!window.confirm('현재 만들고 있는 섬이 사라져요.\n새로운 섬을 만들까요?'))return;startGame();$('board').children[0].focus()}
 $('restart').addEventListener('click',restartGame);$('resultRestart').addEventListener('click',restartGame);createBoard();
 // 닉네임과 테마는 현재 브라우저에만 저장합니다.
 function readSetting(key){try{return localStorage.getItem(key)||''}catch{return ''}}
-function writeSetting(key,value){try{localStorage.setItem(key,value)}catch{}}
+function writeSetting(key,value){try{localStorage.setItem(key,value);return true}catch{return false}}
 let theme=readSetting('myIslandTheme');
 if(theme!=='dark'&&theme!=='light')theme=window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
 function applyTheme(){document.documentElement.dataset.theme=theme;const dark=theme==='dark';$('themeToggle').textContent=dark?'☀️ 라이트 모드':'🌙 다크 모드';$('themeToggle').setAttribute('aria-pressed',String(dark));document.querySelector('meta[name="theme-color"]').content=dark?'#192e35':'#e5f5ef'}
@@ -87,7 +88,12 @@ $('themeToggle').addEventListener('click',()=>{theme=theme==='dark'?'light':'dar
 let nickname=readSetting('myIslandNickname').trim().slice(0,20);
 $('nickname').value=nickname;
 function updateName(){ $('playerName').textContent=nickname?'🌴 '+nickname+' 님의 섬':'닉네임 없이도 바로 플레이할 수 있어요.'; }
-$('joinForm').addEventListener('submit',e=>{e.preventDefault();nickname=$('nickname').value.trim().slice(0,20);$('nickname').value=nickname;writeSetting('myIslandNickname',nickname);updateName();bestScore=dailyBest();startingBest=bestScore;updateScreen();});
+const API='https://yryjwjhmgczfgnavxynz.supabase.co';
+const KEY='sb_publishable_2b-vos1P_hGdp94tOyyMQw_LzwUfC6n';
+let playerId=readSetting('islandPlayerIdV1');
+if(!playerId){playerId=crypto.randomUUID();writeSetting('islandPlayerIdV1',playerId)}
+async function rpc(name,args){const res=await fetch(API+'/rest/v1/rpc/'+name,{method:'POST',headers:{apikey:KEY,'Content-Type':'application/json'},body:JSON.stringify(args)});const data=await res.json();if(!res.ok)throw new Error(data.message||'서버 연결 실패');return data}
+$('joinForm').addEventListener('submit',async e=>{e.preventDefault();const name=$('nickname').value.trim().slice(0,20);if(!name){showMessage('닉네임을 입력하세요.');return}try{nickname=await rpc('island_name',{p_id:playerId,p_name:name});$('nickname').value=nickname;const saved=writeSetting('myIslandNickname',nickname);updateName();bestScore=dailyBest();startingBest=bestScore;updateScreen();showMessage(saved?'닉네임 저장 완료!':'닉네임 등록 완료. 브라우저 저장소를 사용할 수 없어요.');if(gameOver)await recordRanking();}catch(err){showMessage('닉네임 저장 실패: '+err.message)}});
 // 설명은 요청할 때만 팝업으로 표시합니다.
 $('openGuide').addEventListener('click',()=>{$('guide').showModal()});
 $('closeGuide').addEventListener('click',()=>{$('guide').close()});
@@ -97,20 +103,23 @@ const RANK_KEY='myIslandDailyRankingV2';
 function loadRanking(){try{const a=JSON.parse(localStorage.getItem(RANK_KEY)||'[]');return Array.isArray(a)?a.filter(r=>r&&typeof r.name==='string'&&r.name.length<=20&&typeof r.day==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(r.day)&&Number.isInteger(r.score)&&r.score>=0&&r.score<=40):[]}catch{return []}}
 let rankings=loadRanking(),period='day';
 function dailyBest(){return rankings.filter(r=>r.day===challengeDay&&r.name===nickname).reduce((m,r)=>Math.max(m,r.score),0)}
-function recordRanking(){
- const old=rankings.find(r=>r.name===nickname&&r.day===challengeDay);
- if(!old)rankings.push({name:nickname,day:challengeDay,score});else old.score=Math.max(old.score,score);
- bestScore=dailyBest();
- try{localStorage.setItem(RANK_KEY,JSON.stringify(rankings))}catch{$('rankStorage').hidden=false;}
- $('rankResult').textContent=nickname?nickname+' 님의 오늘 최고 기록이 반영됐어요.':'닉네임 없이 완료한 기록은 개인 점수에만 저장돼요.';
+async function recordRanking(){
+ const day=challengeDay, playedScore=score, playedMoves=[...moves], name=nickname;
+ if(!name){$('rankResult').textContent='상단에 닉네임을 저장하면 완료 기록을 등록할 수 있어요.';return}
+ $('rankResult').textContent='온라인 기록 등록 중…';
+ try{await rpc('island_name',{p_id:playerId,p_name:name});const serverBest=await rpc('island_submit',{p_id:playerId,p_day:day,p_moves:playedMoves});
+ const old=rankings.find(r=>r.name===name&&r.day===day);if(old)old.score=Math.max(old.score,serverBest);else rankings.push({name,day,score:serverBest});
+ writeSetting(RANK_KEY,JSON.stringify(rankings));if(challengeDay===day&&nickname===name){bestScore=dailyBest();$('best').textContent=bestScore;if(gameOver)$('rankResult').textContent='온라인 랭킹 등록 완료! 오늘 최고 '+serverBest+'점';}if(!$('ranking').hidden)renderRanking();
+ }catch(err){if(challengeDay===day&&gameOver)$('rankResult').textContent='기록 등록 실패: '+err.message+' (닉네임 저장 버튼으로 재시도)';}
 }
 function periodStart(day,p){if(p==='all')return '0000-00-00';if(p==='month')return day.slice(0,7)+'-01';if(p==='week'){const d=new Date(day+'T00:00:00Z');d.setUTCDate(d.getUTCDate()-(d.getUTCDay()+6)%7);return d.toISOString().slice(0,10)}return day}
 function aggregate(records,day,p){const start=periodStart(day,p),daily=new Map(),totals=new Map();for(const r of records){if(!r.name||r.day<start||r.day>day)continue;const key=JSON.stringify([r.name,r.day]);const old=daily.get(key);if(!old||r.score>old.score)daily.set(key,r)}for(const r of daily.values())totals.set(r.name,(totals.get(r.name)||0)+r.score);return [...totals].map(([name,score])=>({name,score})).sort((a,b)=>b.score-a.score||a.name.localeCompare(b.name,'ko'))}
-function renderRanking(){
- const day=today(),start=periodStart(day,period),sorted=aggregate(rankings,day,period);
+let rankRequest=0;
+async function renderRanking(){
+ const req=++rankRequest,p=period,day=today(),start=periodStart(day,p);
  $('periodLabel').textContent=period==='all'?'전체 누적 기록':start===day?day:start+' ~ '+day;
  for(const b of $('periods').querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.period===period));
- const rows=$('rankRows');rows.replaceChildren();$('rankEmpty').hidden=sorted.length>0;
+ const rows=$('rankRows');rows.replaceChildren();$('rankEmpty').hidden=false;$('rankEmpty').textContent='랭킹 불러오는 중…';let sorted;try{sorted=await rpc('island_rank',{p_period:p});}catch(err){if(req===rankRequest)$('rankEmpty').textContent='랭킹 연결 실패: '+err.message;return}if(req!==rankRequest)return;$('rankEmpty').textContent='아직 기록이 없어요. 첫 섬을 완성해 보세요!';$('rankEmpty').hidden=sorted.length>0;
  let rank=0;sorted.forEach((r,i)=>{if(i===0||r.score!==sorted[i-1].score)rank=i+1;const tr=document.createElement('tr');if(r.name===nickname)tr.className='mine';for(const value of [rank===1?'🥇 1':rank===2?'🥈 2':rank===3?'🥉 3':String(rank),r.name,r.score+'점']){const td=document.createElement('td');td.textContent=value;tr.appendChild(td)}rows.appendChild(tr)});
 }
 $('periods').addEventListener('click',e=>{const b=e.target.closest('button[data-period]');if(b){period=b.dataset.period;renderRanking()}});
